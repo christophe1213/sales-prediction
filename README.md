@@ -1,42 +1,65 @@
-# API de prédiction de ventes (Favorita)
+# Prédiction de ventes (Favorita)
+
+Prévision des ventes quotidiennes d'un magasin pour une famille de produits.
+
+## Liens
+
+- **Documentation de l'API (Swagger)** : https://sales-prediction-xtuh.onrender.com/docs
+- **Démo Hugging Face** : https://jaosoa-sales-prediction.hf.space/
+## Pipeline
+
+```mermaid
+flowchart TD
+    N[Notebook : entraînement] --> D[(DagsHub / DVC : data, processed, models)]
+    N --> G[GitHub : code et fichiers .dvc]
+    D --> C[CICD.yml : tests]
+    G --> C
+    C --> R[API FastAPI sur Render]
+    C --> H[deploy-hf.yml]
+    D --> H
+    H --> S[Interface Gradio sur Hugging Face]
+```
+
+## Endpoint de prédiction
+
+`POST /predict`
+
+| Champ | Description |
+|---|---|
+| `store_nbr` | Numéro du magasin |
+| `family` | Famille de produits (liste dans `GET /options`) |
+| `date_debut` | Premier jour à prédire (AAAA-MM-JJ) |
+| `nb_jours` | Nombre de jours à prédire |
+| `historique` | Liste de ventes passées `{"date", "sales"}` |
+| `promotions` | Facultatif : articles en promotion, une valeur par jour |
+
+Un exemple complet est disponible dans [`exemples/data.json`](exemples/data.json) :
+
+```bash
+curl -X POST https://sales-prediction-xtuh.onrender.com/predict \
+  -H "Content-Type: application/json" \
+  -d @exemples/data.json
+```
 
 ## Structure
 
 ```
-api_ventes/
-├── app/
-│   ├── main.py            # point d'entrée : crée l'app, branche les routes
-│   ├── config.py          # chemins, version, limites
-│   ├── ressources.py      # chargement du modèle au démarrage
-│   ├── schemas.py         # requête / réponse, chaque champ documenté
-│   ├── validation.py      # règles métier (lève EntreeInvalide -> 422)
-│   ├── prevision.py       # appel du modèle + avertissements
-│   ├── documentation.py   # textes Swagger
-│   ├── exemples.py        # lit l'exemple réel
-│   └── routes/            # prevision, supervision, monitoring
-├── scripts/generer_exemple.py
-├── exemples/exemple_reel.json   # généré (voir ci-dessous)
-├── preparation.py         # généré par le notebook (inchangé, à la racine)
-├── models/  processed/  data/  monitoring/
+app/                  # API FastAPI (routes, validation, prévision)
+notebooks/            # préparation des données et entraînement
+tests/                # tests pytest
+exemples/data.json    # exemple de requête
+gradio_app.py         # interface Gradio (Hugging Face)
+data.dvc, models.dvc, processed.dvc   # suivis par DVC
+.github/workflows/    # CICD.yml et deploy-hf.yml
 ```
 
-## Lancer
+## Lancer en local
+
+Avec Python 3.13 et un accès au dépôt DagsHub configuré :
 
 ```bash
-python scripts/generer_exemple.py      # une fois, pour l'exemple réel de Swagger
-uvicorn app.main:app --reload          # puis ouvrir http://127.0.0.1:8000/docs
-```
-
-Sur Render, la commande de démarrage devient :
-`uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-
-## Tests
-
-```bash
-pip install pytest httpx
+pip install -r requirements.dev.txt
+dvc pull
+uvicorn app.main:app --reload     # http://127.0.0.1:8000/docs
 pytest tests/ -v
 ```
-
-- `tests/test_validation.py` : règles de validation, sans modèle (rapide).
-- `tests/test_api.py` : l'API démarrée pour de vrai (nécessite le modèle et `data/`, sinon ignoré).
-- `tests/donnees.py` : fabrique des requêtes de test avec des ventes synthétiques.
