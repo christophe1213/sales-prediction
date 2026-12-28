@@ -1,0 +1,54 @@
+name: Deploiement Hugging Face
+
+on:
+  workflow_run:
+    workflows: [CICD]      
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      SPACE_ID: JAOSOA/sales-prediction   
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Installer les outils
+        run: pip install huggingface_hub dvc==3.67.1
+
+      - name: Recuperer le modele et les donnees depuis DagsHub
+        env:
+          DAGSHUB_USER: ${{ secrets.DAGSHUB_USER }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          dvc remote modify origin --local auth basic
+          dvc remote modify origin --local user "$DAGSHUB_USER"
+          dvc remote modify origin --local password "$DAGSHUB_TOKEN"
+          dvc pull data/stores.csv data/holidays_events.csv processed/meta.json models/
+
+      - name: Preparer le dossier du Space
+        run: |
+          mkdir -p space/data space/processed
+          cp -r app models exemples gradio_app.py space/
+          cp data/stores.csv data/holidays_events.csv space/data/
+          cp processed/meta.json space/processed/
+          SKLEARN=$(python -c "import json;print(json.load(open('models/model_final_v1_meta.json'))['sklearn'])")
+          printf 'pandas\nnumpy\njoblib\npydantic\nscikit-learn==%s\n' "$SKLEARN" > space/requirements.txt
+          cat > space/README.md <<'FIN'
+          ---
+          title: Prediction de ventes
+          sdk: gradio
+          app_file: gradio_app.py
+          python_version: "3.12"
+          ---
+          FIN
+
+      - name: Envoyer vers le Space
+        run: hf upload "$SPACE_ID" space . --repo-type=space
